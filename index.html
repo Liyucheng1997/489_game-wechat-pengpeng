@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>果子碰碰！</title>
+<style>
+*{margin:0}body{display:grid;place-items:center;height:100dvh;background:radial-gradient(ellipse,#ecffd8,transparent 70%),#a9e3da;background-image:radial-gradient(#ffffff55 2px,transparent 2px),linear-gradient(#a6e5ea,#fff2ce);background-size:26px 26px,100% 100%}
+canvas{width:min(100vw,52.5dvh);height:auto;touch-action:none;cursor:pointer;box-shadow:0 12px 60px #22565330;border-radius:22px}
+</style>
+<canvas width="840" height="1600" aria-label="果子碰碰，左右移动，点击或空格投放，相同水果合成大西瓜"></canvas>
+<script>
+const el=document.querySelector('canvas'),c=el.getContext('2d'),ink='#53352c',cream='#fff9e6',pi=Math.PI
+c.scale(2,2)
+const radii=[14,19,25,32,40,49,59,70,83,98],colors=['#ff5264','#ac80fa','#ff7948','#ffb523','#9ddc41','#ff8fb2','#ffe052','#ff744e','#a6e76b','#41cd89'],names='樱桃 蓝莓 柿子 橘子 青苹果 蜜桃 柠檬 芒果 蜜瓜 西瓜'.split(' ')
+let best=0,sound=true,ac
+try{best=+localStorage.fruitBest||0}catch{}
+function tone(f,d=.14){if(!sound||!ac)return;let o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;o.frequency.exponentialRampToValueAtTime(f*1.35,ac.currentTime+d);g.gain.value=.085;g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}
+function box(x,y,w,h,r,col,s,l=2){c.beginPath();c.roundRect(x,y,w,h,r);paint(col,s,l)}
+function paint(col,s,l){if(col){c.fillStyle=col;c.fill()}if(s){c.strokeStyle=s;c.lineWidth=l;c.stroke()}}
+function dot(x,y,r,col,s,l=2,h=r){c.beginPath();c.ellipse(x,y,r,h,0,0,2*pi);paint(col,s,l)}
+function line(x,y,X,Y,s,l){c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);paint(null,s,l)}
+function txt(t,x,y,size,col=ink,stroke=0){c.font='900 '+size+'px "Microsoft YaHei",sans-serif';c.textAlign='center';c.textBaseline='middle';if(stroke){c.lineWidth=stroke;c.strokeStyle=cream;c.strokeText(t,x,y)}c.fillStyle=col;c.fillText(t,x,y)}
+c.lineJoin=c.lineCap='round'
+function fruit(i,x,y,r,a=0){
+ c.save();c.translate(x,y);c.rotate(a);c.scale(r/40,r/40)
+ let w=Math.min(5,100/r)
+ dot(0,0,39,colors[i],ink,w)
+ c.save();c.clip()
+ if(i>=8)for(let j=-2;j<=2;j++){c.beginPath();c.moveTo(j*8,-41);c.quadraticCurveTo(j*27,0,j*8,41);paint(null,i==9?'#138b5c':'#d6f896',6)}
+ dot(-5,-10,42,'#ffffff22');c.restore()
+ if(i!=1){line(0,-36,4,-47,ink,4);c.save();c.translate(12,-42);c.rotate(-.35);dot(0,0,11,'#67c750',ink,w*.8,5.5);c.restore()}
+ else txt('✦',0,-29,24,'#7047ae')
+ dot(-21,-20,7,'#ffffffaa',null,0,4)
+ for(let k of [-1,1]){dot(k*20,10,6,'#e7365166',null,0,3.8);if(i%3==2){line(k*16,-3,k*10,1,ink,3);line(k*10,1,k*16,3,ink,3)}else dot(k*13,1,3.2,ink,null,0,5)}
+ c.beginPath();c.arc(0,6,6,0,pi);paint(i%2?ink:null,ink,3);c.restore()
+}
+let balls,score,current,next,aim,delay,mode,meter,fx,combo,last,clock,danger,shake,started,won
+const pick=()=>Math.floor(Math.random()*4)
+function reset(){balls=[];score=0;current=0;next=0;aim=210;delay=0;mode='play';meter=0;fx=[];combo=last=clock=danger=shake=0;started=won=false}
+reset()
+function drop(){if(delay||mode!='play')return;aim=Math.max(32+radii[current],Math.min(388-radii[current],aim))
+ balls.push({x:aim,y:184,r:radii[current],i:current,u:Math.random()*12-6,v:0,a:0,age:0});started=true;delay=.42;current=next;next=pick();tone(240)}
+function burst(x,y,i,pts){for(let n=0;n<16;n++){let a=n*pi/8;fx.push({x,y,u:Math.sin(a)*125,v:Math.cos(a)*125-70,col:colors[n%7],life:.48})}
+ fx.push({x,y:y-24,u:0,v:-85,t:'+'+pts+(combo>1?'  '+combo+' 连击':''),life:.85})}
+function merge(b,d){
+ let i=b.i+1,x=(b.x+d.x)/2,y=(b.y+d.y)/2
+ combo=clock-last<.95?combo+1:1;last=clock
+ let pts=5*2**i*Math.min(combo,5);score+=pts;meter=Math.min(6,meter+1)
+ if(score>best){best=score;try{localStorage.fruitBest=best}catch{}}
+ balls.splice(balls.indexOf(d),1);balls.splice(balls.indexOf(b),1)
+ if(i<10)balls.push({x,y,r:radii[i],i,u:(b.u+d.u)/3,v:-85,a:0,age:0})
+ burst(x,y,i,pts);tone(350*1.12**(i+combo%6),.24)
+ if(i==9&&!won){won=true;mode='win'}
+}
+function tick(dt){
+ if(mode!='play')return
+ clock+=dt;delay=Math.max(0,delay-dt);shake=Math.max(0,shake-dt)
+ for(let p of fx){p.x+=p.u*dt;p.y+=p.v*dt;if(!p.t)p.v+=375*dt;p.life-=dt}fx=fx.filter(p=>p.life>0)
+ for(let b of balls){b.age+=dt;b.v+=1600*dt;b.x+=b.u*dt;b.y+=b.v*dt;b.a+=b.u*dt/b.r*.55;b.u*=.995}
+ for(let k=0;k<8;k++){
+ for(let b of balls){
+ let X=Math.max(32+b.r,Math.min(388-b.r,b.x))
+ if(X!=b.x){b.u*=-.28;b.x=X}
+ if(b.y>648-b.r){b.y=648-b.r;b.v=Math.min(0,-b.v*.19);b.u*=.91}
+ }
+ for(let j=0;j<balls.length;j++)for(let h=j+1;h<balls.length;h++){
+ let b=balls[j],d=balls[h],x=d.x-b.x,y=d.y-b.y,L=Math.hypot(x,y)||.001,z=b.r+d.r-L
+ if(z<=0)continue
+ if(b.i==d.i){merge(b,d);return}
+ x/=L;y/=L;let m=d.r**2/(b.r**2+d.r**2),q=1-m
+ b.x-=x*z*m;b.y-=y*z*m;d.x+=x*z*q;d.y+=y*z*q
+ let v=(d.u-b.u)*x+(d.v-b.v)*y
+ if(v<0){v*=v<-100?1.18:1;let t=((d.v-b.v)*x-(d.u-b.u)*y)*.055
+ b.u+=(v*x-t*y)*m;b.v+=(v*y+t*x)*m;d.u-=(v*x-t*y)*q;d.v-=(v*y+t*x)*q}
+ }}
+ danger=balls.some(b=>b.age>.75&&b.y-b.r<249)?danger+dt:0
+ if(danger>2){mode='over';tone(110,.5)}
+}
+function draw(){
+ let g=c.createLinearGradient(0,0,0,800);g.addColorStop(0,'#83deef');g.addColorStop(.58,'#fffacb');g.addColorStop(1,'#a9de80');box(0,0,420,800,0,g)
+ for(let [x,y] of [[22,134],[332,94],[390,321],[61,393]]){dot(x,y,68,'#ffffffbb',null,0,19);dot(x-7,y-14,32,'#fff');dot(x+28,y-7,24,'#fff')}
+ dot(0,642,290,'#94dca1');dot(400,693,300,'#77c994')
+ txt('果子碰碰！',119,42,36,'#df6232',8)
+ for(let [x,t] of [[331,sound?'♪':'静'],[381,'Ⅱ']]){dot(x,40,21,cream,ink);txt(t,x,40,21)}
+ box(22,79,237,64,19,cream,ink,2.5);line(139,91,139,131,'#eadbbc',2)
+ txt('得 分',81,95,13);txt(score,81,122,26,'#ea572f');txt('最高分',197,95,13);txt(best,197,122,24)
+ box(271,79,127,64,19,cream,ink,2.5);txt('下一个',306,111,14);fruit(next,363,113,21)
+ c.save();c.translate(Math.sin(clock*60)*shake*9,0)
+ box(23,229,374,430,23,'#ffffff63',ink,3);box(32,235,356,413,16,'#fffdf286','#fff',3)
+ c.setLineDash([6,7]);line(36,249,384,249,danger?'red':'#ed8561',2);c.setLineDash([])
+ for(let x of [27,393])box(x-11,224,22,14,7,'#ffb956',ink)
+ if(!delay){aim=Math.min(388-radii[current],Math.max(32+radii[current],aim));c.setLineDash([4,8]);line(aim,190,aim,started?644:330,'#ffffffdc',3);c.setLineDash([]);fruit(current,aim,184,radii[current])}
+ if(!started){fruit(0,152,385,29,-.2);txt('+',194,385,24);fruit(0,236,385,29,.2);txt('拖动瞄准 · 松手投放',210,456,20);txt('相同水果碰一碰，合出大西瓜',210,488,15,'#826449')}
+ for(let b of balls)fruit(b.i,b.x,b.y,b.r*(b.age<.2?1+.09*Math.sin(b.age*5*pi):1),b.a)
+ for(let p of fx){c.globalAlpha=Math.min(1,p.life*4);if(p.t)txt(p.t,p.x,p.y,21,'#ef562e',5);else dot(p.x,p.y,4,p.col)}c.globalAlpha=1
+ if(danger)txt('快救场！'+(2-danger).toFixed(1),210,271,20,'red',4)
+ c.restore()
+ box(20,674,380,54,18,cream,ink)
+ radii.forEach((r,i)=>fruit(i,40+i*36.7,703,10+i*.83))
+ txt('合成路线  →',77,764,15)
+ box(140,744,256,43,20,meter==6?'#ffbf35':cream,ink,2.5)
+ txt('摇一摇',191,766,16);for(let n=0;n<6;n++)dot(250+n*23,766,8,n<meter?'#ff7041':'#e6dcc7',ink,1)
+ if(mode!='play'){
+ box(0,0,420,800,0,'#30223677');box(50,263,320,272,26,cream,ink,3)
+ txt(({over:'篮子满啦！',pause:'休息一下',win:'大西瓜诞生！'})[mode],210,314,30)
+ txt(score+' 分',210,368,32,'#e85a35');txt('最高分  '+best,210,405,16)
+ box(101,446,218,58,25,'#ffc347',ink,3);txt(mode=='over'?'再来一局':'继续游戏',210,476,21)}
+}
+function action(x,y){
+ if(mode!='play'){if(x>100&&x<320&&y>445&&y<505){if(mode=='over')reset();else mode='play'}return}
+ if(y<70&&x>305){if(x>356)mode='pause';else sound=!sound;return}
+ if(y>733&&x>135){if(meter==6){meter=0;shake=.55;danger=0;for(let b of balls){b.u=Math.random()*600-300;b.v=-150-Math.random()*245;b.age=0}tone(170)}return}
+ if(y>145&&y<660){aim=x;drag=true}
+}
+let drag=false
+function pos(e){let r=el.getBoundingClientRect();return [(e.clientX-r.left)*420/r.width,(e.clientY-r.top)*800/r.height]}
+el.onpointerdown=e=>{if(!e.isPrimary)return;ac??=new AudioContext();el.setPointerCapture(e.pointerId);action(...pos(e))}
+el.onpointermove=e=>{if(drag&&e.isPrimary)aim=pos(e)[0]}
+el.onpointerup=e=>{if(drag&&e.isPrimary){drag=false;aim=Math.max(32+radii[current],Math.min(388-radii[current],pos(e)[0]));drop()}}
+el.onpointercancel=()=>drag=false
+onkeydown=e=>{if(e.key=='ArrowLeft')aim-=14;if(e.key=='ArrowRight')aim+=14;if(e.code=='Space'){ac??=new AudioContext();if(mode=='play')drop();else action(210,470)}if(e.key=='s')action(200,760);if(e.key=='Escape')mode=mode=='pause'?'play':mode=='play'?'pause':mode}
+document.onvisibilitychange=()=>{if(document.hidden&&started&&mode=='play'){mode='pause';drag=false}}
+let prev=performance.now(),acc=0
+function frame(t){acc+=Math.min(.08,(t-prev)/1000);prev=t;while(acc>=1/120){tick(1/120);acc-=1/120}draw();requestAnimationFrame(frame)}
+requestAnimationFrame(frame)
+</script></html>
+
+
